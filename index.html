@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>School Management (Simple Frontend)</title>
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 18px; background:#f7f8fb; color:#111; }
+    h1 { margin-top: 0; }
+    .grid { display:grid; gap:14px; grid-template-columns: 1fr 1fr; }
+    .card { background:#fff; padding:12px; border-radius:8px; box-shadow:0 2px 6px rgba(10,10,15,0.06); }
+    label { display:block; margin:6px 0 4px; font-size:13px; }
+    input[type=text], textarea, select { width:100%; padding:8px; border-radius:6px; border:1px solid #ddd; box-sizing:border-box; }
+    button { padding:8px 10px; border-radius:6px; border:none; cursor:pointer; background:#0066ff; color:white; }
+    table { width:100%; border-collapse:collapse; font-size:14px; }
+    th, td { text-align:left; padding:8px; border-bottom:1px solid #f0f0f0; }
+    .small { font-size:13px; color:#666; }
+    .row { display:flex; gap:8px; align-items:center; }
+    .full { grid-column: 1 / -1; }
+    .muted { color:#666; font-size:13px; }
+    .action { background:#eee; color:#222; padding:6px 8px; border-radius:6px; cursor:pointer; border:none; }
+    .danger { background:#ff4d4f; color:#fff; }
+    .status-pill { padding:4px 8px; border-radius:999px; font-size:12px; }
+    .accepted { background:#dff6e1; color:#117c2b; }
+    .rejected { background:#ffe7e7; color:#8b1b1b; }
+    .pending { background:#fff4cc; color:#5a4d00; }
+    footer { margin-top:16px; color:#666; font-size:13px; }
+    @media (max-width:800px){ .grid{ grid-template-columns: 1fr } }
+  </style>
+</head>
+<body>
+  <h1>School Management — Simple Frontend</h1>
+  <p class="muted">Programs, Admissions, Results, and Visibility (stored in browser localStorage).</p>
+
+  <div class="grid">
+    <div class="card">
+      <h3>Programs</h3>
+      <form id="programForm" onsubmit="return false;">
+        <label>Program ID</label>
+        <input id="progId" type="text" placeholder="e.g., p1" required />
+        <label>Program Name</label>
+        <input id="progName" type="text" placeholder="e.g., Computer Science" required />
+        <label>Description</label>
+        <textarea id="progDesc" rows="2"></textarea>
+        <div style="margin-top:8px" class="row">
+          <button id="addProgBtn">Add Program</button>
+          <button id="clearProgs" class="action" type="button">Clear Programs</button>
+        </div>
+      </form>
+
+      <hr>
+      <div id="programList"></div>
+    </div>
+
+    <div class="card">
+      <h3>Admissions</h3>
+      <form id="admissionForm" onsubmit="return false;">
+        <label>Applicant Name</label>
+        <input id="applicantName" type="text" placeholder="e.g., Alice Johnson" required />
+        <label>Program</label>
+        <select id="applyProgram"></select>
+        <div style="margin-top:8px" class="row">
+          <button id="applyBtn">Apply</button>
+          <button id="clearAdmissions" class="action" type="button">Clear Admissions</button>
+        </div>
+      </form>
+
+      <hr>
+      <div id="admissionList"></div>
+    </div>
+
+    <div class="card">
+      <h3>Results</h3>
+      <form id="resultForm" onsubmit="return false;">
+        <label>Student Name</label>
+        <input id="studentName" type="text" placeholder="e.g., Alice Johnson" required />
+        <label>Program</label>
+        <select id="resultProgram"></select>
+        <label>Scores (format: Subject=Score, comma-separated)</label>
+        <input id="scores" type="text" placeholder="Math=88,Programming=92" />
+        <div style="margin-top:8px" class="row">
+          <button id="recordResultBtn">Record Result</button>
+          <button id="clearResults" class="action" type="button">Clear Results</button>
+        </div>
+      </form>
+
+      <hr>
+      <div id="resultList"></div>
+    </div>
+
+    <div class="card">
+      <h3>Visibility</h3>
+      <p class="small">Set whether the school is visible publicly or private/hidden.</p>
+      <div class="row" style="align-items:center">
+        <select id="visibilitySelect" style="max-width:160px;">
+          <option value="PUBLIC">PUBLIC</option>
+          <option value="PRIVATE">PRIVATE</option>
+          <option value="HIDDEN">HIDDEN</option>
+        </select>
+        <button id="setVisBtn">Set Visibility</button>
+      </div>
+      <p style="margin-top:12px;">Current: <strong id="currentVis">PUBLIC</strong></p>
+    </div>
+
+    <div class="card full">
+      <h3>Quick Actions & Info</h3>
+      <div class="row" style="justify-content:space-between">
+        <div>
+          <button id="exportBtn" class="action">Export JSON</button>
+          <button id="importBtn" class="action">Import JSON</button>
+          <input id="importFile" type="file" accept="application/json" style="display:none" />
+        </div>
+        <div>
+          <button id="resetAll" class="danger">Reset All Data</button>
+        </div>
+      </div>
+
+      <hr>
+      <div id="debug" class="muted small"></div>
+    </div>
+  </div>
+
+<script>
+/* ---------- Simple in-browser "model" using localStorage ---------- */
+
+const STORAGE_KEY = 'simpleSchool_v1';
+
+function defaultState(){
+  return {
+    visibility: 'PUBLIC',
+    programs: {},    // {id: {id,name,desc}}
+    admissions: {},  // {id:{id,applicantName,programId,status}}
+    results: {}      // {id:{id,studentName,programId,scores{}}}
+  };
+}
+
+function loadState(){
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : defaultState();
+  } catch(e){ console.warn(e); return defaultState(); }
+}
+
+function saveState(s){ localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); }
+
+let state = loadState();
+
+/* ---------- Helpers ---------- */
+
+function uid(){ return Math.random().toString(36).slice(2,10); }
+
+function renderPrograms(){
+  const container = document.getElementById('programList');
+  const selApply = document.getElementById('applyProgram');
+  const selResult = document.getElementById('resultProgram');
+  selApply.innerHTML = '<option value="">-- choose --</option>';
+  selResult.innerHTML = '<option value="">-- choose --</option>';
+
+  const programs = Object.values(state.programs);
+  if(programs.length === 0){
+    container.innerHTML = '<p class="muted">No programs. Add one above.</p>';
+    return;
+  }
+
+  let html = '<table><thead><tr><th>ID</th><th>Name</th><th>Description</th><th></th></tr></thead><tbody>';
+  programs.forEach(p=>{
+    html += `<tr>
+      <td>${escapeHtml(p.id)}</td>
+      <td>${escapeHtml(p.name)}</td>
+      <td>${escapeHtml(p.desc||'')}</td>
+      <td><button class="action" onclick="removeProgram('${p.id}')">Remove</button></td>
+    </tr>`;
+    selApply.innerHTML += `<option value="${p.id}">${escapeHtml(p.name)} (${escapeHtml(p.id)})</option>`;
+    selResult.innerHTML += `<option value="${p.id}">${escapeHtml(p.name)} (${escapeHtml(p.id)})</option>`;
+  });
+  html += '</tbody></table>';
+  container.innerHTML = html;
+}
+
+function renderAdmissions(){
+  const container = document.getElementById('admissionList');
+  const admissions = Object.values(state.admissions);
+  if(admissions.length === 0){
+    container.innerHTML = '<p class="muted">No admissions yet.</p>';
+    return;
+  }
+
+  let html = '<table><thead><tr><th>Applicant</th><th>Program</th><th>Status</th><th></th></tr></thead><tbody>';
+  admissions.forEach(a=>{
+    const pillClass = a.status === 'ACCEPTED' ? 'accepted' : (a.status === 'REJECTED' ? 'rejected' : 'pending');
+    html += `<tr>
+      <td>${escapeHtml(a.applicantName)}</td>
+      <td>${escapeHtml((state.programs[a.programId]||{}).name || a.programId)}</td>
+      <td><span class="status-pill ${pillClass}">${a.status}</span></td>
+      <td>
+        <button class="action" onclick="updateAdmission('${a.id}','ACCEPTED')">Accept</button>
+        <button class="action" onclick="updateAdmission('${a.id}','REJECTED')">Reject</button>
+        <button class="action" onclick="removeAdmission('${a.id}')">Remove</button>
+      </td>
+    </tr>`;
+  });
+  html += '</tbody></table>';
+  container.innerHTML = html;
+}
+
+function renderResults(){
+  const container = document.getElementById('resultList');
+  const results = Object.values(state.results);
+  if(results.length === 0){
+    container.innerHTML = '<p class="muted">No results recorded.</p>';
+    return;
+  }
+
+  let html = '<table><thead><tr><th>Student</th><th>Program</th><th>Average</th><th>Scores</th><th></th></tr></thead><tbody>';
+  results.forEach(r=>{
+    const scoresList = Object.entries(r.scores || {}).map(([s,v])=>`${escapeHtml(s)}: ${v}`).join(', ');
+    const avg = computeAverage(r.scores).toFixed(2);
+    html += `<tr>
+      <td>${escapeHtml(r.studentName)}</td>
+      <td>${escapeHtml((state.programs[r.programId]||{}).name || r.programId)}</td>
+      <td>${avg}</td>
+      <td>${escapeHtml(scoresList)}</td>
+      <td><button class="action" onclick="removeResult('${r.id}')">Remove</button></td>
+    </tr>`;
+  });
+  html += '</tbody></table>';
+  container.innerHTML = html;
+}
+
+function renderVisibility(){
+  document.getElementById('currentVis').textContent = state.visibility;
+  document.getElementById('visibilitySelect').value = state.visibility;
+}
+
+function computeAverage(scores){
+  const vals = Object.values(scores||{});
+  if(!vals.length) return 0;
+  return vals.reduce((a,b)=>a+Number(b),0)/vals.length;
+}
+
+function escapeHtml(s){
+  if(!s && s!==0) return '';
+  return String(s).replace(/[&<>"']/g, m=> ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[m]);
+}
+
+/* ---------- Actions ---------- */
+
+document.getElementById('addProgBtn').addEventListener('click', ()=>{
+  const id = document.getElementById('progId').value.trim();
+  const name = document.getElementById('progName').value.trim();
+  const desc = document.getElementById('progDesc').value.trim();
+  if(!id || !name){ alert('Please provide program id and name.'); return; }
+  state.programs[id] = { id, name, desc };
+  saveState(state); renderPrograms(); renderAdmissions(); renderResults(); logDebug('Added program '+id);
+});
+
+document.getElementById('clearProgs').addEventListener('click', ()=>{
+  if(!confirm('Remove all programs? This will not remove admissions/results automatically.')) return;
+  state.programs = {}; saveState(state); renderPrograms(); renderAdmissions(); renderResults(); logDebug('Cleared programs');
+});
+
+function removeProgram(id){
+  if(!confirm('Remove program '+id+'?')) return;
+  delete state.programs[id]; saveState(state); renderPrograms(); renderAdmissions(); renderResults(); logDebug('Removed program '+id);
+}
+
+document.getElementById('applyBtn').addEventListener('click', ()=>{
+  const name = document.getElementById('applicantName').value.trim();
+  const programId = document.getElementById('applyProgram').value;
+  if(!name || !programId){ alert('Provide applicant name and program.'); return; }
+  const id = uid();
+  state.admissions[id] = { id, applicantName: name, programId, status: 'PENDING' };
+  saveState(state); renderAdmissions(); logDebug('Applied: '+name);
+});
+
+function updateAdmission(id, status){
+  const a = state.admissions[id];
+  if(!a) return;
+  a.status = status;
+  saveState(state); renderAdmissions(); logDebug('Admission '+id+' -> '+status);
+}
+
+function removeAdmission(id){
+  if(!confirm('Remove admission?')) return;
+  delete state.admissions[id]; saveState(state); renderAdmissions(); logDebug('Removed admission '+id);
+}
+
+document.getElementById('recordResultBtn').addEventListener('click', ()=>{
+  const student = document.getElementById('studentName').value.trim();
+  const programId = document.getElementById('resultProgram').value;
+  const rawScores = document.getElementById('scores').value.trim();
+  if(!student || !programId){ alert('Provide student name and program.'); return; }
+  const scores = parseScores(rawScores);
+  const id = uid();
+  state.results[id] = { id, studentName: student, programId, scores };
+  saveState(state); renderResults(); logDebug('Recorded result for '+student);
+});
+
+function parseScores(text){
+  // "Math=88,Programming=92" -> {Math:88,Programming:92}
+  const res = {};
+  if(!text) return res;
+  text.split(',').forEach(pair=>{
+    const [k,v] = pair.split('=').map(s=>s && s.trim());
+    if(k){
+      const n = Number(v);
+      res[k] = isNaN(n) ? v : n;
+    }
+  });
+  return res;
+}
+
+function removeResult(id){
+  if(!confirm('Remove result?')) return;
+  delete state.results[id]; saveState(state); renderResults(); logDebug('Removed result '+id);
+}
+
+document.getElementById('setVisBtn').addEventListener('click', ()=>{
+  const v = document.getElementById('visibilitySelect').value;
+  state.visibility = v; saveState(state); renderVisibility(); logDebug('Visibility set to '+v);
+});
+
+document.getElementById('clearAdmissions').addEventListener('click', ()=>{
+  if(!confirm('Clear all admissions?')) return;
+  state.admissions = {}; saveState(state); renderAdmissions(); logDebug('Cleared admissions');
+});
+
+document.getElementById('clearResults').addEventListener('click', ()=>{
+  if(!confirm('Clear all results?')) return;
+  state.results = {}; saveState(state); renderResults(); logDebug('Cleared results');
+});
+
+document.getElementById('resetAll').addEventListener('click', ()=>{
+  if(!confirm('Reset everything (programs, admissions, results, visibility)?')) return;
+  state = defaultState(); saveState(state); renderAll(); logDebug('Reset all data');
+});
+
+document.getElementById('exportBtn').addEventListener('click', ()=>{
+  const blob = new Blob([JSON.stringify(state, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'school_data.json'; a.click();
+  URL.revokeObjectURL(url);
+});
+
+document.getElementById('importBtn').addEventListener('click', ()=> document.getElementById('importFile').click());
+document.getElementById('importFile').addEventListener('change', (e)=>{
+  const f = e.target.files[0];
+  if(!f) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    try {
+      const parsed = JSON.parse(ev.target.result);
+      if(confirm('Replace current data with imported data?')) {
+        state = parsed; saveState(state); renderAll(); logDebug('Imported JSON data');
+      }
+    } catch(err){ alert('Invalid JSON file'); }
+  };
+  reader.readAsText(f);
+});
+
+/* ---------- Init & render ---------- */
+
+function renderAll(){ renderPrograms(); renderAdmissions(); renderResults(); renderVisibility(); }
+
+function logDebug(msg){
+  const dbg = document.getElementById('debug');
+  dbg.textContent = new Date().toLocaleString() + ' — ' + msg;
+}
+
+/* initial render */
+renderAll();
+
+</script>
+</body>
+</html>
